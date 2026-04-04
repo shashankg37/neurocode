@@ -1,0 +1,5 @@
+streamlit
+requests
+pylint
+python-dotenv
+huggingface_hub
