@@ -10,6 +10,11 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+try:
+    import streamlit as st
+except Exception:
+    st = None
+
 
 load_dotenv()
 
@@ -381,6 +386,32 @@ def _extract_code_block(text: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def _read_streamlit_secret(name: str) -> str:
+    if st is None:
+        return ""
+
+    try:
+        value = st.secrets.get(name, "")
+    except Exception:
+        return ""
+
+    return str(value) if value else ""
+
+
+def _read_config_value(*names: str, default: str = "") -> str:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+
+    for name in names:
+        value = _read_streamlit_secret(name)
+        if value:
+            return value
+
+    return default
+
+
 def _friendly_llm_error(config: dict[str, str], error_text: str) -> str:
     lowered = error_text.lower()
     if "403" in error_text and "inference providers" in lowered:
@@ -400,18 +431,13 @@ def _friendly_llm_error(config: dict[str, str], error_text: str) -> str:
 
 
 def get_llm_config() -> dict[str, str]:
-    api_key = (
-        os.getenv("HF_TOKEN")
-        or os.getenv("HUGGINGFACEHUB_API_TOKEN")
-        or os.getenv("LLM_API_KEY")
-        or ""
-    )
-    endpoint_url = os.getenv("HF_ENDPOINT_URL", "")
+    api_key = _read_config_value("HF_TOKEN", "HUGGINGFACEHUB_API_TOKEN", "LLM_API_KEY")
+    endpoint_url = _read_config_value("HF_ENDPOINT_URL")
     return {
         "provider": "Hugging Face Inference Providers",
         "api_key": api_key,
-        "api_base": os.getenv("HF_API_BASE", "https://router.huggingface.co/v1"),
-        "model": os.getenv("HF_MODEL", "meta-llama/Llama-3.1-8B-Instruct:novita"),
+        "api_base": _read_config_value("HF_API_BASE", default="https://router.huggingface.co/v1"),
+        "model": _read_config_value("HF_MODEL", default="meta-llama/Llama-3.1-8B-Instruct:novita"),
         "endpoint_url": endpoint_url,
         "mode": "endpoint" if endpoint_url else "hub-model",
     }
@@ -425,7 +451,7 @@ def _call_llm(code: str, source_name: str, language: str) -> tuple[dict[str, Any
             "enabled": False,
             "provider": config["provider"],
             "model": config["model"],
-            "message": f"HF token not configured. Set HF_TOKEN to enable {config['model']} review.",
+            "message": f"HF token not configured. Set HF_TOKEN in your environment or Streamlit secrets to enable {config['model']} review.",
         }
 
     try:
